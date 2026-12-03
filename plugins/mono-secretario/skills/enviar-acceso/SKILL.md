@@ -1,6 +1,6 @@
 ---
 name: enviar-acceso
-description: Envía al cliente del abogado el acceso a su caso en la app del móvil. Le manda un correo con el enlace y el código, guarda su teléfono para que el mono le reconozca por WhatsApp y deja listo el mensaje para compartirlo por WhatsApp. Úsala cuando el abogado pida enviar, mandar o compartir el acceso, el código o la app con su cliente (por ejemplo "envía el acceso a mi cliente del caso X"), o cuando acepte la oferta que le hace ordenar-caso al guardar un caso o que-ha-pasado ante un número desconocido.
+description: Envía al cliente del abogado el acceso a su caso en la app del móvil. Le manda un correo con el enlace y el código y, si hay teléfono, también un WhatsApp desde el número del despacho; guarda su teléfono para que el mono le reconozca por WhatsApp y deja listo el mensaje para compartirlo por WhatsApp. Úsala cuando el abogado pida enviar, mandar o compartir el acceso, el código o la app con su cliente (por ejemplo "envía el acceso a mi cliente del caso X"), o cuando acepte la oferta que le hace ordenar-caso al guardar un caso o que-ha-pasado ante un número desconocido.
 ---
 
 # Enviar el acceso al cliente
@@ -54,9 +54,9 @@ Es el teléfono desde el que el cliente escribe al abogado por WhatsApp: con él
 
 Antes de enviar, enséñale el correo y el teléfono reales y espera su respuesta:
 
-> Voy a enviar a **{nombre del cliente}** el acceso a su caso, a **{correo}**, y guardaré su teléfono **{teléfono}** para que el mono le reconozca por WhatsApp. ¿Lo envío?
+> Voy a enviar a **{nombre del cliente}** el acceso a su caso, a **{correo}** y también por WhatsApp, desde el número de tu despacho, a **{teléfono}**. Guardaré ese teléfono para que el mono le reconozca cuando escriba. ¿Lo envío?
 
-Si no tienes teléfono: "…a **{correo}**. Si me das el teléfono desde el que te escribe por WhatsApp, lo guardo para que el mono le reconozca. ¿Lo envío?".
+Si no tienes teléfono: "…a **{correo}**. Si me das el teléfono desde el que te escribe por WhatsApp, también se lo envío por WhatsApp desde el número de tu despacho y lo guardo para que el mono le reconozca. ¿Lo envío?".
 
 Si hay dudas entre varios correos o teléfonos, di cuál propones y por qué ("es el que usa {cliente} en el WhatsApp"). Si el abogado te da otro dato, usa ese y vuelve a pedirle confirmación. Si quita el teléfono, envía sin él. No sigas hasta que diga que sí.
 
@@ -76,9 +76,18 @@ Si responde con un error `[CODIGO] mensaje`:
 
 ## Paso 6. Resultado
 
-La tool devuelve el enlace, el código, si el correo salió, si guardó el teléfono y el mensaje de WhatsApp, y abre un panel con el código del cliente.
+La tool devuelve el enlace, el código, si el correo salió (`correoEnviado`), si el WhatsApp salió desde el número del despacho (`whatsAppEnviado`), si guardó el teléfono y el mensaje de WhatsApp, y abre un panel con el código del cliente.
 
-Confirma en una sola línea a quién y por dónde salió. Con `correoEnviado` verdadero: "Enviado a **{nombre}** por correo (**{correo}**); pulsa **Compartir por WhatsApp** en el panel para mandárselo también por ahí." Si enviaste teléfono y `telefonoGuardado` es verdadero, añade a esa línea que el mono ya reconocerá a su cliente por WhatsApp. Con `correoEnviado` falso, di que el correo no ha salido y que comparta el enlace por WhatsApp.
+Confirma en una sola línea a quién y por dónde salió, según `correoEnviado` y `whatsAppEnviado`:
+
+- Los dos verdaderos: "Enviado a **{nombre}** por correo (**{correo}**) y por WhatsApp."
+- Solo `correoEnviado`: "Enviado a **{nombre}** por correo (**{correo}**)." Si diste teléfono, añade que el WhatsApp no ha salido.
+- Solo `whatsAppEnviado`: "Enviado a **{nombre}** por WhatsApp; el correo no ha salido."
+- Ninguno: di que no ha salido ni por correo ni por WhatsApp y que comparta el enlace tú mismo.
+
+Si enviaste teléfono y `telefonoGuardado` es verdadero, añade a esa línea que el mono ya reconocerá a su cliente por WhatsApp.
+
+Cierra recordando que puede pulsar **Compartir por WhatsApp** en el panel, haya salido o no el WhatsApp del despacho.
 
 Solo si aplica:
 
