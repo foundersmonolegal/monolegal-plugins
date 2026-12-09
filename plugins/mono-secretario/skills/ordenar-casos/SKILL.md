@@ -54,3 +54,17 @@ Recorre las subcarpetas elegidas en el orden de la lista. Con cada una:
 
 - **Si el abogado pide parar, para.** No guardes el caso en curso (solo se guarda con su confirmación) y di en una línea qué subcarpetas quedan pendientes.
 - **Al terminar todas, responde en una línea** con el balance: casos guardados, casos sin guardar y accesos enviados. Por ejemplo: "3 casos: 2 guardados, 1 sin guardar; 1 acceso enviado."
+
+## Paso 4. Ofrece la revisión de cada mañana
+
+Si guardó al menos un caso (el balance del paso 3 tiene alguno guardado), ofrécela después del balance y en un mensaje aparte. Es la única oferta que haces sin que te la pidan. Sigue la sección «Programar la revisión de cada mañana». Si no guardó ninguno, no la ofrezcas.
+
+## Programar la revisión de cada mañana
+
+Solo si el abogado ya tiene al menos un caso guardado (`listar_casos` devuelve alguno); si no, no se ofrece.
+
+1. **Comprueba si ya existe.** Con la herramienta de tareas programadas de la app, busca una tarea cuyo prompt empiece por `/mono-secretario:poner-al-dia`. Si ya existe, no se ofrece ni se crea otra: no se duplica.
+2. **Ofrécela una sola vez, en una línea, avisando de que Claude tiene que estar abierto:** «¿Quieres que cada día laborable a las 8:00 revise tus carpetas y ponga al día a tus clientes? Claude tiene que estar abierto; si no lo está, a las 15:00 te avisaremos por correo.»
+3. **Si acepta,** crea la tarea con esa herramienta: de lunes a viernes a las 8:00, con el prompt `/mono-secretario:poner-al-dia programado` y la carpeta raíz de sus casos. Confirma el día y la hora en una línea.
+4. **Si no tienes la herramienta de tareas programadas,** explícale en dos líneas cómo crearla a mano desde la app: una tarea programada nueva, de lunes a viernes a las 8:00, con ese prompt y esa carpeta.
+5. **Si la rechaza,** no se la vuelvas a ofrecer en esta sesión.

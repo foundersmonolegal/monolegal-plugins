@@ -227,6 +227,26 @@
   "lexnet_archivo": "^(?P<anio>(?:19|20)\\d{2})_(?P<num>\\d{1,7})_(?P<tipo>[A-Z0-9]{1,6})_(?P<id>(?:19|20)\\d{13})_?(?P<ts>(?:19|20)\\d{12})_(?P<seq>\\d{3})_(?P<desc>.*?)(?:\\.(?P<ext>[A-Za-z0-9]{2,5}))?$",
   "pie_recursos": "(?:Contra\\s+(?:esta|la presente|dicha)\\s+resoluci[óo]n|Contra\\s+(?:este|el presente)\\s+(?:auto|decreto)|Contra\\s+la\\s+present|Contra\\s+aquesta|MODO DE IMPUGNACI[ÓO]N|Frente a (?:esta|la presente) resoluci[óo]n|Esta resoluci[óo]n es firme|Aquesta resoluci[óo] [ée]s ferma)[^\\n]{0,500}",
   "requerimientos": "(?:se requiere|requi[ée]rase|se emplaza|empl[áa]cese|d[ée]se traslado|se da traslado|se cita|c[íi]tese|se se[ñn]ala|se convoca|se acuerda|se admite)[^.\\n]{0,300}",
+  "nombresNoCompartibles": [
+    "\\bborrador(?:es)?\\b",
+    "\\bnotas?\\b",
+    "\\bpresupuestos?\\b",
+    "\\bfacturas?\\b",
+    "\\bminutas?\\b",
+    "\\bestrategias?\\b"
+  ],
+  "noPermitidoEnExplicacion": [
+    "te recomiendo",
+    "te aconsejo",
+    "deberías",
+    "no te preocupes",
+    "seguro que",
+    "garantiz",
+    "vamos a ganar",
+    "ganaremos",
+    "te prometo",
+    "recurriremos"
+  ],
   "nombres_resolucion": [
     "auto",
     "sentencia",

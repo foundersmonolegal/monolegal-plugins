@@ -45,12 +45,12 @@ MAX_CHATS = 4               # el abogado puede hablar con el cliente desde dos t
 RESOLUCIONES_PRIORITARIAS = 5
 
 
-def _ruta(valor: str) -> str:
+def ruta_relativa(valor: str) -> str:
     ruta = str(valor).replace("\\", "/").lstrip("/")
     return ruta[2:] if ruta.startswith("./") else ruta
 
 
-def _fecha(valor: str | None) -> dt.datetime:
+def fecha_local(valor: str | None) -> dt.datetime:
     """Fecha ISO, con o sin hora y con o sin zona, como hora local sin zona."""
     texto = str(valor or "").strip().replace(" ", "T").replace("Z", "+00:00")
     try:
@@ -64,7 +64,7 @@ def _archivos(listado: list | dict) -> list[dict]:
     return listado.get("archivos", []) if isinstance(listado, dict) else listado
 
 
-def _motivo_descarte(ruta: PurePosixPath, tamano: int, reglas: Reglas) -> str | None:
+def motivo_descarte(ruta: PurePosixPath, tamano: int, reglas: Reglas) -> str | None:
     nombre = ruta.name.lower()
     if nombre in ARCHIVOS_DE_SISTEMA or nombre.startswith("~$") or any(parte.startswith(".") for parte in ruta.parts):
         return "sistema"
@@ -102,12 +102,12 @@ def elegir(listado: list | dict, tamano_tanda: int = 15, max_tandas: int = 3, ho
     descartados: dict[str, int] = {}
     candidatos = []
     for entrada in archivos:
-        ruta = PurePosixPath(_ruta(entrada["ruta"]))
-        motivo = _motivo_descarte(ruta, int(entrada.get("bytes") or 0), reglas)
+        ruta = PurePosixPath(ruta_relativa(entrada["ruta"]))
+        motivo = motivo_descarte(ruta, int(entrada.get("bytes") or 0), reglas)
         if motivo:
             descartados[motivo] = descartados.get(motivo, 0) + 1
             continue
-        candidatos.append({"ruta": str(ruta), "fecha": _fecha_estimada(ruta, _fecha(entrada.get("modificado")), reglas, hoy),
+        candidatos.append({"ruta": str(ruta), "fecha": _fecha_estimada(ruta, fecha_local(entrada.get("modificado")), reglas, hoy),
                            "chat": _es_chat(ruta), "resolucion": _es_resolucion(ruta, reglas)})
 
     por_fecha = sorted(candidatos, key=lambda c: c["fecha"], reverse=True)
@@ -123,13 +123,13 @@ def elegir(listado: list | dict, tamano_tanda: int = 15, max_tandas: int = 3, ho
 def del_dia(listado: list | dict, fecha: dt.date | None = None, tamano_tanda: int = 15, max_tandas: int = 3) -> dict:
     """Lo mismo que elegir, pero solo con los archivos modificados en esa fecha (hoy, si no se indica)."""
     fecha = fecha or dt.date.today()
-    archivos = _archivos_del_listado(listado)
-    de_la_fecha = [entrada for entrada in archivos if _fecha(entrada.get("modificado")).date() == fecha]
+    archivos = archivos_del_listado(listado)
+    de_la_fecha = [entrada for entrada in archivos if fecha_local(entrada.get("modificado")).date() == fecha]
     resultado = elegir(de_la_fecha, tamano_tanda, max_tandas, hoy=fecha)
     return {"fecha": fecha.isoformat(), "modificados": len(de_la_fecha), **resultado}
 
 
-def _archivos_del_listado(listado: list | dict) -> list[dict]:
+def archivos_del_listado(listado: list | dict) -> list[dict]:
     archivos = _archivos(listado) if isinstance(listado, (list, dict)) else None
     if not isinstance(archivos, list) or not archivos:
         raise ValueError("El listado está vacío o no tiene la forma esperada: una lista de archivos con su ruta y su fecha de modificación.")
@@ -141,11 +141,11 @@ def _archivos_del_listado(listado: list | dict) -> list[dict]:
 def fijar_fechas(trabajo: Path, listado: list | dict) -> dict:
     ajustados = sin_copia = 0
     for entrada in _archivos(listado):
-        copia = trabajo / _ruta(entrada["ruta"])
+        copia = trabajo / ruta_relativa(entrada["ruta"])
         if not copia.is_file():
             sin_copia += 1
             continue
-        marca = _fecha(entrada.get("modificado")).timestamp()
+        marca = fecha_local(entrada.get("modificado")).timestamp()
         os.utime(copia, (marca, marca))
         ajustados += 1
     return {"ajustados": ajustados, "sin_copia": sin_copia}

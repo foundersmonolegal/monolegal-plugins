@@ -4,7 +4,7 @@ Reemplaza por claves como [CLIENTE], [PERSONA_1], [DNI_1], [TEL_1], [EMAIL_1],
 [IBAN_1] o [DIRECCION_1]:
 - las personas conocidas (cliente, partes de las cabeceras, participantes de WhatsApp)
   y sus nombres y apellidos sueltos cuando van en mayúscula;
-- las personas tras un tratamiento (D., Dña., Don, Doña, Sr., Sra.);
+- las personas tras un tratamiento (D., Dña., Don, Doña, Sr., Sra.) o una presentación (soy, me llamo, de parte de);
 - los datos con formato fijo: DNI/NIE, teléfonos, correos, IBAN y direcciones.
 Las empresas y organismos no son datos personales y se dejan.
 
@@ -31,10 +31,9 @@ EMPRESA = re.compile(
     re.IGNORECASE,
 )
 PALABRA_MAYUSCULA = r"(?:[A-ZÁÉÍÓÚÀÈÒÑÇ][a-záéíóúàèòñçü'·-]+|[A-ZÁÉÍÓÚÀÈÒÑÇ]{2,})"
-TRATAMIENTO = re.compile(
-    r"\b(?:D\.ª|Dña\.|Dña|D\.|Don|Doña|Sr\.|Sra\.|Srta\.)\s+"
-    rf"({PALABRA_MAYUSCULA}(?:\s+(?:de\s+|del\s+|de\s+la\s+|i\s+|y\s+)?{PALABRA_MAYUSCULA}){{0,3}})"
-)
+NOMBRE_PROPIO = rf"{PALABRA_MAYUSCULA}(?:\s+(?:de\s+|del\s+|de\s+la\s+|i\s+|y\s+)?{PALABRA_MAYUSCULA}){{0,3}}"
+TRATAMIENTO = re.compile(r"\b(?:D\.ª|Dña\.|Dña|D\.|Don|Doña|Sr\.|Sra\.|Srta\.)\s+" rf"({NOMBRE_PROPIO})")
+PRESENTACION = re.compile(rf"\b(?i:soy|me\s+llamo|de\s+parte\s+de)\s+({NOMBRE_PROPIO})")
 TELEFONO_SOLO = re.compile(r"^(?:(?:\+|00)\d{2}[\s.-]?)?\d(?:[\s.-]?\d){7,12}$")
 PATRONES = [
     ("EMAIL", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
@@ -90,7 +89,8 @@ class Anonimizador:
         self._por_valor: dict[str, str] = {}     # valor normalizado -> clave
         self._contador: Counter = Counter()
         self._personas: list[tuple[re.Pattern, str]] = []
-        self._sueltos: list[tuple[re.Pattern, str]] = []
+        self._palabras: list[tuple[re.Pattern, str]] = []   # todo nombre o apellido conocido, para reconocer una cita
+        self._sueltos: list[tuple[re.Pattern, str]] = []    # los de 4 letras o más, que se sustituyen en cualquier parte
         if cliente:
             self.registrar_persona(cliente, "CLIENTE")
 
@@ -121,7 +121,11 @@ class Anonimizador:
         if nueva:
             self._personas.append((patron_nombre_completo(nombre), clave))
             self._personas.sort(key=lambda par: -len(par[0].pattern))
-            self._sueltos += [(patron_palabra_nombre(p), clave) for p in significativas if len(p) >= 4 and p not in NO_NOMBRE]
+            for palabra in (p for p in significativas if p not in NO_NOMBRE):
+                par = (patron_palabra_nombre(palabra), clave)
+                self._palabras.append(par)
+                if len(palabra) >= 4:
+                    self._sueltos.append(par)
         return clave
 
     def _sustituir_personas(self, texto: str) -> str:
@@ -129,10 +133,13 @@ class Anonimizador:
             texto = patron.sub(clave, texto)
         return texto
 
-    def _clave_tras_tratamiento(self, nombre: str) -> str:
-        """'Sra. López': si es un nombre o apellido suelto ya conocido, conserva la clave de esa persona."""
-        conocida = next((clave for patron, clave in self._sueltos if patron.fullmatch(nombre)), None)
+    def _clave_de_nombre_citado(self, nombre: str) -> str:
+        """'Sra. López' o 'soy Eva': si es un nombre o apellido suelto ya conocido, conserva la clave de esa persona."""
+        conocida = next((clave for patron, clave in self._palabras if patron.fullmatch(nombre)), None)
         return conocida or self.registrar_persona(nombre) or nombre
+
+    def _sustituir_nombres_citados(self, patron: re.Pattern, texto: str) -> str:
+        return patron.sub(lambda m: m.group(0).replace(m.group(1), self._clave_de_nombre_citado(m.group(1))), texto)
 
     def anonimizar(self, texto: str) -> str:
         if not texto:
@@ -140,7 +147,8 @@ class Anonimizador:
         for tipo, patron in PATRONES:
             texto = patron.sub(lambda m, t=tipo: self._clave(t, m.group(0)), texto)
         texto = self._sustituir_personas(texto)
-        texto = TRATAMIENTO.sub(lambda m: m.group(0).replace(m.group(1), self._clave_tras_tratamiento(m.group(1))), texto)
+        texto = self._sustituir_nombres_citados(TRATAMIENTO, texto)
+        texto = self._sustituir_nombres_citados(PRESENTACION, texto)
         texto = self._sustituir_personas(texto)
         for patron, clave in self._sueltos:
             texto = patron.sub(clave, texto)
