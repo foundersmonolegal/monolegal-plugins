@@ -3,11 +3,15 @@
 Uso:
     python3 caso_guardado.py escribir <carpeta del caso> <Id del caso>
     python3 caso_guardado.py leer <carpeta del caso>
+    python3 caso_guardado.py no-cargado <carpeta del cliente> --motivo "<por qué no se cargó>"
 
 El archivo .monolegal/caso.json no lleva datos personales: solo el Id, cuándo se guardó y la versión del plugin.
 ordenar-caso lo escribe al guardar el caso; actualizar-caso lo lee para saber qué caso actualizar sin preguntar.
 
-Códigos de salida: 0 correcto, 1 el Id está vacío (no se escribe nada), 3 la carpeta no recuerda ningún caso,
+no-cargado deja .monolegal/carga_automatica.json (motivo, fecha y versión del plugin, sin datos personales): la carga
+automática no vuelve a intentar esa carpeta hasta que tenga un archivo posterior.
+
+Códigos de salida: 0 correcto, 1 el Id o el motivo están vacíos (no se escribe nada), 3 la carpeta no recuerda ningún caso,
 2 uso incorrecto.
 """
 from __future__ import annotations
@@ -22,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # los módulos hermano
 from registro import VERSION_PLUGIN, ahora
 
 ARCHIVO = Path(".monolegal") / "caso.json"
+ARCHIVO_SIN_CARGAR = Path(".monolegal") / "carga_automatica.json"
 SIN_CASO_RECORDADO = 3
 
 
@@ -31,6 +36,16 @@ def escribir(carpeta: Path, caso_id: str) -> Path:
     ruta = Path(carpeta) / ARCHIVO
     ruta.parent.mkdir(parents=True, exist_ok=True)
     datos = {"casoId": caso_id.strip(), "guardado": ahora(), "versionPlugin": VERSION_PLUGIN}
+    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    return ruta
+
+
+def no_cargado(carpeta: Path, motivo: str) -> Path:
+    if not isinstance(motivo, str) or not motivo.strip():
+        raise ValueError("El motivo está vacío: hay que decir por qué no se cargó la carpeta.")
+    ruta = Path(carpeta) / ARCHIVO_SIN_CARGAR
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    datos = {"motivo": motivo.strip(), "fecha": ahora(), "versionPlugin": VERSION_PLUGIN}
     ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
     return ruta
 
@@ -53,14 +68,18 @@ def main(argumentos: list[str] | None = None) -> int:
     orden_escribir.add_argument("caso_id")
     orden_leer = ordenes.add_parser("leer")
     orden_leer.add_argument("carpeta")
+    orden_no_cargado = ordenes.add_parser("no-cargado")
+    orden_no_cargado.add_argument("carpeta")
+    orden_no_cargado.add_argument("--motivo", required=True)
     try:
         args = parser.parse_args(argumentos)
     except SystemExit:
         return 2
 
-    if args.orden == "escribir":
+    if args.orden in ("escribir", "no-cargado"):
         try:
-            ruta = escribir(Path(args.carpeta), args.caso_id)
+            ruta = (escribir(Path(args.carpeta), args.caso_id) if args.orden == "escribir"
+                    else no_cargado(Path(args.carpeta), args.motivo))
         except ValueError as error:
             print(json.dumps({"error": str(error)}, ensure_ascii=False))
             return 1

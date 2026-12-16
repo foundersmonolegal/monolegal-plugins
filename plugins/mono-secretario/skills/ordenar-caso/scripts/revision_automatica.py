@@ -3,6 +3,7 @@
 Uso:
     python3 revision_automatica.py carpetas <listado.json> --desde <fecha ISO>
     python3 revision_automatica.py por-caso <listado.json> <ids.json> <encargos.json>
+    python3 revision_automatica.py nuevas <listado.json>
 
 listado.json: el de la carpeta raíz de casos, con una subcarpeta por caso: lista (o {"archivos": [...]}) de
 {"ruta": relativa a la raíz, "modificado": fecha ISO, "creado": fecha ISO si viene, "bytes": tamaño, opcional}.
@@ -23,6 +24,12 @@ carpeta del caso). Imprime:
 - sinCambios: los casos a revisar sin archivos nuevos (hay que registrar su revisión);
 - noGuardados: carpetas con un Id que no está entre los casos a revisar.
 Los casos con duda abierta no aparecen en ninguna lista.
+
+nuevas: elige, con el mismo listado, las carpetas de cliente (subcarpetas de primer nivel) que aún no tienen caso guardado,
+de la que tiene el archivo compartible más reciente a la más antigua y como mucho MAX_NUEVAS; el resto va en pendientes.
+No entran las de sistema u ocultas, los archivos sueltos, las que tienen .monolegal/caso.json a cualquier nivel, las marcadas con
+.monolegal/carga_automatica.json sin archivos posteriores a la marca ni las de más de 12 meses. Imprime
+{"nuevas": [{"carpeta", "cliente", "ultimaFecha"}], "pendientes": n}; sin ninguna sale con código 5.
 
 Nunca cuentan como cambio: .monolegal/, los archivos ~$*, los descartes de seleccionar_fuentes.py (sistema, formatos que
 no se leen, tamaño, jurisprudencia) y los nombres que no se comparten con el cliente (references/patrones.json).
@@ -48,6 +55,10 @@ SIN_CAMBIOS = 5             # carpetas: ningún archivo posterior a --desde que 
 MAX_CASOS = 20              # casos con cambios por ejecución; el resto sale al día siguiente
 TAMANO_TANDA = 15
 CARPETA_DEL_CASO = (".monolegal", "caso.json")
+CARPETA_SIN_CARGAR = (".monolegal", "carga_automatica.json")
+MAX_NUEVAS = 10             # carpetas sin caso que se cargan por ejecución; el resto sale al día siguiente
+ANTIGUEDAD_MAXIMA = dt.timedelta(days=365)  # una carpeta cuyo último archivo es más viejo se da por cerrada
+CARPETAS_DE_SISTEMA = {"__MACOSX", "System Volume Information"}
 
 
 class _Filtro:
@@ -106,6 +117,39 @@ def carpetas(listado: list | dict, desde: str) -> dict:
     return {"desde": desde,
             "carpetas": sorted(carpeta for carpeta, entradas in por_carpeta.items() if filtro.cambios(entradas, limite)),
             "sinCaso": [e["ruta"] for e in filtro.cambios(sueltos, limite)]}
+
+
+def _es_de_sistema(carpeta: str) -> bool:
+    return carpeta.startswith((".", "$")) or carpeta in CARPETAS_DE_SISTEMA
+
+
+def _con_nombre(entradas: list[dict], archivo: tuple[str, str]) -> list[dict]:
+    """Las entradas que terminan en esa ruta (carpeta/archivo), a cualquier nivel de la carpeta del cliente."""
+    return [e for e in entradas if PurePosixPath(e["ruta"]).parts[-2:] == archivo]
+
+
+def nuevas(listado: list | dict, hoy: dt.date) -> dict:
+    filtro = _Filtro()
+    por_carpeta: dict[str, list[dict]] = {}
+    for entrada in archivos_del_listado(listado):
+        ruta = ruta_relativa(entrada["ruta"])
+        partes = PurePosixPath(ruta).parts
+        if len(partes) > 1 and not _es_de_sistema(partes[0]):
+            por_carpeta.setdefault(partes[0], []).append({**entrada, "ruta": ruta})
+
+    limite = dt.datetime.combine(hoy, dt.time.min) - ANTIGUEDAD_MAXIMA
+    candidatas = []
+    for carpeta, entradas in por_carpeta.items():
+        compartidos = filtro.cambios(entradas, dt.datetime.min)
+        if not compartidos or _con_nombre(entradas, CARPETA_DEL_CASO):
+            continue
+        ultima = max(_fecha_efectiva(e) for e in compartidos)
+        marcas = _con_nombre(entradas, CARPETA_SIN_CARGAR)
+        if ultima < limite or any(ultima <= _fecha_efectiva(m) for m in marcas):
+            continue
+        candidatas.append({"carpeta": carpeta, "cliente": carpeta, "ultimaFecha": ultima.isoformat()})
+    candidatas.sort(key=lambda c: c["ultimaFecha"], reverse=True)
+    return {"nuevas": candidatas[:MAX_NUEVAS], "pendientes": max(len(candidatas) - MAX_NUEVAS, 0)}
 
 
 def _valor(documento: dict, clave: str):
@@ -168,12 +212,14 @@ def _leer_json(ruta: str, nombre: str):
         raise ValueError(f"{nombre} no es un JSON válido: {error}") from error
 
 
-def main(argumentos: list[str] | None = None) -> int:
+def main(argumentos: list[str] | None = None, hoy: dt.date | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ordenes = parser.add_subparsers(dest="orden", required=True)
     orden_carpetas = ordenes.add_parser("carpetas")
     orden_carpetas.add_argument("listado")
     orden_carpetas.add_argument("--desde", required=True)
+    orden_nuevas = ordenes.add_parser("nuevas")
+    orden_nuevas.add_argument("listado")
     orden_por_caso = ordenes.add_parser("por-caso")
     orden_por_caso.add_argument("listado")
     orden_por_caso.add_argument("ids")
@@ -187,13 +233,16 @@ def main(argumentos: list[str] | None = None) -> int:
         listado = _leer_json(args.listado, "El listado")
         if args.orden == "carpetas":
             resultado = carpetas(listado, args.desde)
+        elif args.orden == "nuevas":
+            resultado = nuevas(listado, hoy or dt.date.today())
         else:
             resultado = por_caso(listado, _leer_json(args.ids, "ids.json"), _leer_json(args.encargos, "encargos.json"))
     except ValueError as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False))
         return 1
     print(json.dumps(resultado, ensure_ascii=False, indent=1))
-    return SIN_CAMBIOS if args.orden == "carpetas" and not resultado["carpetas"] else 0
+    sin_resultado = (args.orden == "carpetas" and not resultado["carpetas"]) or (args.orden == "nuevas" and not resultado["nuevas"])
+    return SIN_CAMBIOS if sin_resultado else 0
 
 
 if __name__ == "__main__":
