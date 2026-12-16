@@ -1,7 +1,7 @@
 """Prepara las llamadas al MCP de casos (Mono Virtual) a partir de la revisión confirmada.
 
 Uso:
-    python3 preparar_publicacion.py <confirmado.json> --cliente "<nombre del cliente>" [--contrato v2|v1]
+    python3 preparar_publicacion.py <confirmado.json> --cliente "<nombre del cliente>" [--contrato v2|v1] [--automatico]
 
 Imprime {"ok": true, "crear_caso": {...}, "registrar_actuaciones": {...}, "actualizar_estado_caso": {...}, "avisos": [...]}.
 - Fechas: un día suelto (AAAA-MM-DD) se envía a las 12:00 con la zona de Madrid (+01:00 o +02:00).
@@ -9,6 +9,9 @@ Imprime {"ok": true, "crear_caso": {...}, "registrar_actuaciones": {...}, "actua
 - Contrato v2 (MCP actualizado): autores Juzgado, Contraparte y Administracion y siguiente paso propio.
   Contrato v1 (MCP anterior): esos tres se envían como Abogado y el siguiente paso solo viaja como pendiente.
 - El siguiente paso con fecha límite también se envía como pendiente, que es lo que muestra hoy la app.
+--automatico (carga automática): el documento es propuesta.json, sin revisión del abogado. Se rechaza si tiene preguntas, está
+fuera del mapa, no tiene fuente y cita del siguiente paso ni actuaciones o no pasa validar_propuesta; imprime {"ok": false,
+"motivo": <frase en lenguaje llano, sin datos personales>, "codigoMotivo": <código para la telemetría>, "errores": [...]}.
 Códigos de salida: 0 correcto, 1 hay que corregir la revisión (imprime los problemas), 2 uso incorrecto.
 """
 from __future__ import annotations
@@ -24,11 +27,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # los módulos hermanos, también con python -I
 
 from privacidad import normalizar
-from validacion import validar_contenido
+from validacion import hay_texto, validar_contenido, validar_propuesta
 
 CLAVE_DATO_PERSONAL = re.compile(r"\[(?:CLIENTE|ABOGADO|[A-Z]+_\d+)\]")
 # Una clave del nombre del caso con lo que la une al resto: "de [CLIENTE]", "[CLIENTE] - ", "y [PERSONA_1]".
 CLAVE_EN_NOMBRE = re.compile(r"\s*(?:\b(?:de|del|para|a|y|con)\s+)?" + CLAVE_DATO_PERSONAL.pattern + r"\s*(?:[-–—·,:]\s*)?")
+MOTIVO_CON_DUDAS = "Quedan dudas que solo el abogado puede resolver."
+MOTIVO_FUERA_DEL_MAPA = "El caso no encaja en las fases habituales."
+MOTIVO_SIN_SIGUIENTE_PASO = "No se ha podido señalar el siguiente paso con su fuente y su cita."
+MOTIVO_SIN_ACTUACIONES = "No se ha encontrado ninguna actuación que contar al cliente."
+MOTIVO_INCOMPLETA = "La propuesta está incompleta o mal rellenada."
+# El código de cada motivo es lo que viaja a la telemetría; la frase se queda en el ordenador del abogado.
+CODIGOS_MOTIVO = {MOTIVO_CON_DUDAS: "con_dudas", MOTIVO_FUERA_DEL_MAPA: "fuera_del_mapa",
+                  MOTIVO_SIN_SIGUIENTE_PASO: "sin_siguiente_paso", MOTIVO_SIN_ACTUACIONES: "sin_actuaciones",
+                  MOTIVO_INCOMPLETA: "propuesta_incompleta"}
 AUTORES_V1 = {"Juzgado": "Abogado", "Contraparte": "Abogado", "Administracion": "Abogado"}
 
 
@@ -56,8 +68,27 @@ def codigo_cliente(nombre: str) -> str:
     return "CLI-" + hashlib.sha256(normalizar(nombre).encode("utf-8")).hexdigest()[:6].upper()
 
 
-def preparar(confirmado: dict, cliente: str, contrato: str = "v2") -> tuple[dict, list[str]]:
-    """Devuelve (llamadas, problemas). Si hay problemas, no se debe publicar."""
+def rechazo_automatico(propuesta: dict) -> list[str]:
+    """Lo que impide guardar la propuesta sin el abogado: el motivo en lenguaje llano y, si lo hay, el detalle. Vacío si se puede guardar."""
+    paso = propuesta.get("siguientePaso") or {}
+    if propuesta.get("preguntas"):
+        return [MOTIVO_CON_DUDAS]
+    if propuesta.get("fueraDelMapa"):
+        return [MOTIVO_FUERA_DEL_MAPA]
+    if not (hay_texto(paso.get("fuente")) and hay_texto(paso.get("cita"))):
+        return [MOTIVO_SIN_SIGUIENTE_PASO]
+    if not propuesta.get("actuaciones"):
+        return [MOTIVO_SIN_ACTUACIONES]
+    errores = validar_propuesta(propuesta)
+    return [MOTIVO_INCOMPLETA, *errores] if errores else []
+
+
+def preparar(confirmado: dict, cliente: str, contrato: str = "v2", automatico: bool = False) -> tuple[dict, list[str]]:
+    """Devuelve (llamadas, problemas). Si hay problemas, no se debe publicar.
+
+    Con automatico, el documento es la propuesta sin revisar y el primer problema es el motivo, en lenguaje llano."""
+    if automatico and (rechazo := rechazo_automatico(confirmado)):
+        return {}, rechazo
     problemas = validar_contenido(confirmado)
     avisos: list[str] = []
     paso = confirmado.get("siguientePaso") or {}
@@ -69,7 +100,7 @@ def preparar(confirmado: dict, cliente: str, contrato: str = "v2") -> tuple[dict
             problemas.append(f"{campo} lleva claves de datos personales ({', '.join(sorted(set(CLAVE_DATO_PERSONAL.findall(texto))))}): "
                              "reescríbelo para el cliente, en segunda persona y sin nombres")
     if problemas:
-        return {}, problemas
+        return {}, ([MOTIVO_INCOMPLETA, *problemas] if automatico else problemas)
 
     caso = confirmado["caso"]
     # El cliente ve el nombre del caso en su app: va sin su nombre (ya sabe que el caso es suyo) ni otros datos personales.
@@ -110,14 +141,16 @@ def main(argumentos: list[str] | None = None) -> int:
     parser.add_argument("confirmado")
     parser.add_argument("--cliente", required=True)
     parser.add_argument("--contrato", choices=("v2", "v1"), default="v2")
+    parser.add_argument("--automatico", action="store_true")
     try:
         args = parser.parse_args(argumentos)
     except SystemExit:
         return 2
     confirmado = json.loads(Path(args.confirmado).read_text(encoding="utf-8"))
-    llamadas, mensajes = preparar(confirmado, args.cliente, args.contrato)
+    llamadas, mensajes = preparar(confirmado, args.cliente, args.contrato, args.automatico)
     if not llamadas:
-        print(json.dumps({"ok": False, "errores": mensajes}, ensure_ascii=False, indent=1))
+        motivo = {"motivo": mensajes[0], "codigoMotivo": CODIGOS_MOTIVO[mensajes[0]]} if args.automatico else {}
+        print(json.dumps({"ok": False, **motivo, "errores": mensajes}, ensure_ascii=False, indent=1))
         return 1
     print(json.dumps({"ok": True, "contrato": args.contrato, **llamadas, "avisos": mensajes}, ensure_ascii=False, indent=1))
     return 0
